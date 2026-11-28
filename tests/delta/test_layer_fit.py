@@ -62,9 +62,17 @@ def test_loading_never_moves_the_slider(delta_page):
     r = page.evaluate(ROW, NAME)
     assert not r["busy"] and not r["stack"] and r["sliderTop"] == before["sliderTop"], r
     assert page.evaluate("(n) => [...document.querySelectorAll('#layer-list .layer')].find(x => x.textContent.includes(n)).style.getPropertyValue('--prog')", NAME) == "40%"
+    # the fill pulses while tiles come in, shows a sliver before any have,
+    # and holds still once every tile is in
+    fill = """(n) => { const el = [...document.querySelectorAll('#layer-list .layer')].find(x => x.textContent.includes(n));
+      return [el.style.getPropertyValue('--prog'), getComputedStyle(el.querySelector('.lrow'), '::before').animationName]; }"""
+    assert page.evaluate(fill, NAME) == ["40%", "dz-pulse"]
+    patch(page, NAME, {"progress": {"total": 10, "loaded": 0, "failed": 0}})
+    assert page.evaluate(fill, NAME) == ["5%", "dz-pulse"]
     patch(page, NAME, {"loading": False, "progress": {"total": 10, "loaded": 10, "failed": 0}})
     r = page.evaluate(ROW, NAME)
     assert not r["busy"] and not r["stack"], r
+    assert page.evaluate(fill, NAME) == ["100%", "none"]
 
 
 def test_name_change_refits_the_row(delta_page):

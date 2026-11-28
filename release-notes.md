@@ -11,6 +11,11 @@
   kept its bare years, or had its ranges duplicated.
 - Every example notebook has Colab and GitHub links, and installs geeViz
   when it is missing, so the Colab link runs.
+- Requires georest 0.6.3, whose geoView loading bar shows a sliver from the
+  start, pulses while tiles come in and holds still once they are all in.
+- `python -m geeViz.refresh_weather_table --write` re-measures each weather
+  model's archive start and missing months against the live collections and
+  rewrites them in `weather.py`'s model table and `MODELS`.
 
 ### Fixed
 
@@ -26,6 +31,9 @@
   `chart_sankey_d3` draws in a notebook with `display(chart)`, instead of
   printing its HTML source. It is still the chart's HTML as a `str` (now a
   `SankeyHTML`), so saving and editing it work as before.
+- The weather model table is current: WeatherNext 3 has 2025 now (the table
+  said it was missing), and its 0.05 degree station product reaches back to
+  2024-01, not 2026-01.
 
 ## 2026.11.3 (November 26, 2026)
 

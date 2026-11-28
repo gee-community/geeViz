@@ -14,7 +14,7 @@ is what makes two models subtractable:
 The models
 ==========
 
-Measured against the live collections on 2026-09-14;
+Measured against the live collections on 2026-11-28;
 ``test_model_table_matches_the_live_collections`` re-checks every number
 here, so a provider that changes cadence fails a test rather than
 quietly returning less than you asked for.
@@ -24,18 +24,18 @@ model               resolution  archive    init      horizon        lead step   
 ==================  ==========  =========  ========  =============  ==========  ======
 ``gfs``             0.25°       2015-04    every 6h  384h (16d)     1h → 3h     open
 ``euro``            0.25°       2024-11    every 6h  360h / 144h    3h → 6h     open
-``weathernext``     0.1°        2024-01*   every 1h  360h / 48h     1h          gated
-``weathernext_st``  0.05°       2026-01    every 1h  360h / 48h     1h          gated
+``weathernext``     0.1°        2024-01    every 1h  360h / 48h     1h          gated
+``weathernext_st``  0.05°       2024-01    every 1h  360h / 48h     1h          gated
 ==================  ==========  =========  ========  =============  ==========  ======
 
 * **resolution** — ``0.25°`` is about 27.8 km at the equator. Exact
   metres per model are in ``MODELS[key]["native_scale_m"]``.
 * **archive** — the earliest image present. A floor, not a guarantee:
-  these are near-real-time feeds and old data may be rolled off.
-  The * on ``weathernext``: it has all of 2024 (00/06/12/18 UTC runs only, 360h
-  each), then **nothing for 2025**, then the full hourly schedule from
-  2026-01 on. A 2025 window is empty, not an error; see
-  ``MODELS["weathernext"]["archive_gaps"]``.
+  these are near-real-time feeds and old data may be rolled off. A *
+  marks a model with whole months missing: a window inside one is empty,
+  not an error, and ``MODELS[key]["archive_gaps"]`` lists them.
+  ``python -m geeViz.refresh_weather_table --write`` re-measures the
+  archive start and gaps and rewrites them here.
 * **init** — how often a new run starts. All four initialize on the
   hour; GFS and ECMWF only at 00/06/12/18 UTC.
 * **horizon** — how far one run reaches. Where two numbers are given the
@@ -288,10 +288,7 @@ MODELS = {
         "native_scale_m": 11132,          # 0.1 deg
         "resolution_deg": 0.1,
         "archive_start": "2024-01-01",
-        # [start, end) spans with no images. Measured 2026-10-12: 2024 is
-        # complete (6-hourly long runs only), 2025 is absent.
-        "archive_gaps": [("2025-01-01", "2026-01-01")],
-        "init_interval_h": 1,             # every hour (from 2026; 6h in 2024)
+        "init_interval_h": 1,             # every hour from 2026 (6h in 2024; 3h on a sampled 2025 day)
         # Two interleaved run types in ONE collection: the 6-hourly
         # synoptic inits reach 15 days, the 20 interim hourly inits stop
         # at 2. So "the most recent run" usually cannot cover a forward
@@ -319,7 +316,7 @@ MODELS = {
         "iso_times": True,                # ISO 8601 strings
         "native_scale_m": 5566,           # 0.05 deg
         "resolution_deg": 0.05,
-        "archive_start": "2026-01-01",
+        "archive_start": "2024-01-01",
         "init_interval_h": 1,
         "horizon_h": {"long": 360, "short": 48},
         "long_run_hours": [0, 6, 12, 18],

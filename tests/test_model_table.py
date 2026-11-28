@@ -234,14 +234,17 @@ def test_the_archive_really_reaches_back_that_far(key):
         f"{key}: archive_start says {declared}, earliest image is {got}")
 
 
-@pytest.mark.parametrize("key", ["weathernext"])  # the models that declare archive_gaps
+@pytest.mark.parametrize("key", MODEL_KEYS)
 def test_the_declared_archive_gaps_really_are_empty(key):
-    """WeatherNext 3 has 2024 and 2026 on, but no 2025. A gap the table
-    declares must hold no images, or the table is telling callers a
-    window is empty when it is not."""
+    """A gap the table declares must hold no images, or the table is
+    telling callers a window is empty when it is not. (WeatherNext 3 once
+    had no 2025; it was filled in later. ``python -m
+    geeViz.refresh_weather_table --write`` re-measures the gaps.)"""
     import ee
     import geeViz.weather as wx
     spec = wx.MODELS[key]
+    if not spec.get("archive_gaps"):
+        pytest.skip(f"{key} declares no archive gaps")
     coll = ee.ImageCollection(spec["collection"])
     n = ee.List([coll.filterDate(a, b).limit(1).size() for a, b in spec["archive_gaps"]]).getInfo()
     for (a, b), k in zip(spec["archive_gaps"], n):
