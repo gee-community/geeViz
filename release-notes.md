@@ -1,6 +1,6 @@
 # geeViz Release Notes
 
-## Unreleased
+## 2026.11.4 (November 28, 2026)
 
 ### Changed
 
@@ -20,7 +20,7 @@
 ### Fixed
 
 - The original skin's scripts and styles are stamped with the package
-  version again (`?v=2026.11.3`): 2026.11.2 and 2026.11.3 shipped them still
+  version again (`?v=2026.11.4`): 2026.11.2 and 2026.11.3 shipped them still
   stamped 2026.11.1, so a browser could keep using cached older copies.
 - Several Sankey charts in one notebook all draw, with each flow fading from
   its source class color to its target class color. Each chart's elements
