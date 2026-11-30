@@ -119,9 +119,11 @@ BASEMAP_PRESETS = {
         "type": "arcgis",
         "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer",
     },
+    # USGS retired USGSImageryTopo on 2026-11-16; the key stays so existing
+    # scripts keep working, and now draws the imagery-only service.
     "usgs-imagery-topo": {
         "type": "arcgis",
-        "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer",
+        "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer",
     },
     "usgs-shaded-relief": {
         "type": "arcgis",
