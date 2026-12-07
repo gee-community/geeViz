@@ -1634,10 +1634,12 @@ class mapper:
             return self.addEsriService(value, viz_params=viz, name=name, max_features=max_features, where=where,
                                        time=time)
         if kind == "xyz":
+            # a tile service, not Earth Engine: its viz goes with the layer, and
+            # autoViz reads what the service publishes (georest.tiles)
             viz = dict(viz)
-            return self.addTileLayer(value, name=name or "Tile Layer", visible=visible,
-                                     opacity=opacity if opacity is not None else viz.get("opacity", 1.0),
-                                     max_zoom=viz.get("maxZoom", 20), legend=viz.get("classLegendDict"))
+            return self.addTileLayer(value, name=name, visible=visible,
+                                     opacity=opacity if opacity is not None else viz.pop("opacity", 1.0),
+                                     max_zoom=viz.pop("maxZoom", None), viz=viz)
         if kind == "geojson_url":
             if self.skin == "original":
                 raise ValueError("GeoJSON by URL needs the geoView skin (Map.setSkin(\"geoview\")); or give the GeoJSON itself.")
@@ -1776,11 +1778,12 @@ class mapper:
     def addTileLayer(
         self,
         url_template: str,
-        name: str = "Tile Layer",
+        name: str | None = None,
         visible: bool = True,
         opacity: float = 1.0,
-        max_zoom: int = 20,
+        max_zoom: int | None = None,
         legend: dict | None = None,
+        viz: dict | None = None,
     ):
         """Add an external XYZ tile service (or any URL-templated raster
         service) to the map without leaving geeViz for Leaflet/Mapbox.
@@ -1799,7 +1802,16 @@ class mapper:
             visible (bool, optional): Whether the layer is on initially.
             opacity (float, optional): Initial opacity 0-1. Defaults to 1.0.
             max_zoom (int, optional): Maximum zoom level the source serves.
-                Defaults to 20.
+                Defaults to 20 (or the service's own, with autoViz).
+            legend (dict, optional): ``{label: '#rrggbb'}``, the layer's classes.
+            viz (dict, optional): The tile layer's viz, as georest's
+                ``Map.addTileLayer`` takes it (``classLegendDict``, or
+                ``palette``, ``min`` and ``max``; ``canAreaChart``). A tile
+                service is not Earth Engine, so ``{"autoViz": True}`` here reads
+                what the service publishes about its colors (NASA GIBS
+                colormaps, ArcGIS tile cache legends; see ``georest.tiles``):
+                the legend or color ramp, each color's value, its deepest zoom
+                and its title. Keys given win.
 
         Examples:
             CTrees AGB tiles, displayed alongside an EE layer::
@@ -1828,6 +1840,17 @@ class mapper:
                 f"url_template must contain {{x}}, {{y}}, and {{z}} placeholders. "
                 f"Got: {url_template!r}"
             )
+        extra = dict(viz or {})
+        if extra.get("autoViz"):
+            from georest.tiles import autoviz as _autoviz
+            extra = _autoviz(url_template, extra)
+        given_zoom = extra.pop("maxZoom", None)
+        max_zoom = max_zoom if max_zoom is not None else (given_zoom if given_zoom is not None else 20)
+        name = name or extra.pop("name", None) or "Tile Layer"
+        for k in ("name", "times", "opacity", "layerType"):
+            extra.pop(k, None)
+        if legend is None and extra.get("classLegendDict"):
+            legend = {k: "#" + str(v).lstrip("#") for k, v in extra.pop("classLegendDict").items()}
 
         idDict = {
             "objectName": "Map",
@@ -1856,6 +1879,11 @@ class mapper:
                 raise ValueError("legend must be a {label: '#rrggbb'} dict")
             viz = json.loads(idDict["viz"])
             viz["classLegendDict"] = {k: v.lstrip("#") for k, v in legend.items()}
+            idDict["viz"] = json.dumps(viz)
+        if extra:
+            from georest.view._map import tile_viz as _tile_viz
+            viz = json.loads(idDict["viz"])
+            viz.update(_tile_viz(extra))
             idDict["viz"] = json.dumps(viz)
         idDict["workloadTag"] = self._capture_workload_tag()
         self.idDictList.append(idDict)
