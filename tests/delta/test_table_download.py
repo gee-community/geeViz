@@ -1,4 +1,4 @@
-"""An area chart's table downloads as CSV, TSV, Excel, Markdown or JSON.
+"""An area chart's table downloads as CSV, Excel, Markdown or JSON.
 Offline: the shell stub, a chart result set directly in the store.
 """
 import json
@@ -47,7 +47,7 @@ def test_the_table_button_offers_the_formats_and_each_downloads(delta_page, tmp_
     page.click('#results-mount [data-act="table"]')
     f = _formats(page)
     assert f["shown"] and f["expanded"] == "true"
-    assert f["labels"] == ["CSV", "TSV", "Excel", "Markdown", "JSON"]
+    assert f["labels"] == ["CSV", "Excel", "Markdown", "JSON"]
     page.click('#results-mount [data-act="table"]')  # closes it again
     assert not _formats(page)["shown"]
     page.click('#results-mount [data-act="table"]')
@@ -61,9 +61,6 @@ def test_the_table_button_offers_the_formats_and_each_downloads(delta_page, tmp_
     assert name == stem + ".csv"
     assert path.read_text(encoding="utf-8") == "Year,Trees,Grass-Forb\n2015,41.25,12.5\n2016,40,\n"
     assert not _formats(page)["shown"]  # a download closes the row
-
-    name, path = _download(page, "TSV", tmp_path)
-    assert name == stem + ".tsv" and path.read_text(encoding="utf-8").splitlines()[1] == "2015\t41.25\t12.5"
 
     name, path = _download(page, "Markdown", tmp_path)
     assert name == stem + ".md"

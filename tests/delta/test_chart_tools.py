@@ -377,3 +377,22 @@ def test_mixed_periods_from_the_script_show_as_years_and_ranges(page):
     texts = page.evaluate("() => Array.from(document.querySelectorAll('#tool-options .cset-year')).map(i => i.value)")
     assert texts == ["1985-1988", "1990", "2000", "2021-2023"]
     assert errors(page) == []
+
+
+def test_layers_to_chart_are_in_the_layers_list_order(page):
+    add(page, "__delta.api.addLayer({}, {canAreaChart: true}, 'First added', true);"
+              "__delta.api.addLayer({}, {canAreaChart: true}, 'Second added', true);"
+              "__delta.api.addLayer({}, {canAreaChart: true}, 'Third added', true);")
+    page.evaluate("__delta.store.set({tool: 'chart'}, 'test')")
+    settle(page)
+    page.click('#tool-options [data-act="chart-settings"]')
+    settle(page)
+    listed = lambda: page.evaluate("() => [...document.querySelectorAll('#tool-options .cset-name')].map(e => e.textContent)")
+    layers = lambda: page.evaluate("() => { const s = __delta.store.get(), by = new Map(s.layers.map(l => [l.id, l.name]));"
+                                   " return s.order.map(id => by.get(id)); }")
+    assert listed() == layers(), (listed(), layers())
+    assert listed()[0] == "Third added"  # the last added is on top, in both
+    # reordered: the settings follow
+    page.evaluate("() => { const o = __delta.store.get().order.slice(); __delta.store.set({order: o.reverse()}, 'test'); }")
+    settle(page)
+    assert listed() == layers() and listed()[0] == "First added", listed()
