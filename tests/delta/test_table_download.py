@@ -64,11 +64,15 @@ def test_the_table_button_offers_the_formats_and_each_downloads(delta_page, tmp_
 
     name, path = _download(page, "Markdown", tmp_path)
     assert name == stem + ".md"
-    assert path.read_text(encoding="utf-8").splitlines()[:3] == ["| Year | Trees | Grass-Forb |", "| --- | ---: | ---: |", "| 2015 | 41.25 | 12.5 |"]
+    md = path.read_text(encoding="utf-8").splitlines()
+    # a heading, what the numbers are, then the table lined up (the CSV's "Grass-Forb" is the real name here)
+    assert md[:3] == ["### LCMS over time", "", "Selected Counties Boulder, 2015-2016, % of area, 30 m grid"]
+    assert [l for l in md if l.startswith("|")] == ["| Year | Trees | Grass/Forb |", "| ---- | ----: | ---------: |",
+                                                    "| 2015 | 41.25 |       12.5 |", "| 2016 | 40.00 |            |"]
 
     name, path = _download(page, "JSON", tmp_path)
     assert name == stem + ".json"
-    assert json.loads(path.read_text(encoding="utf-8"))[1] == {"Year": 2016, "Trees": 40, "Grass-Forb": None}
+    assert json.loads(path.read_text(encoding="utf-8"))[1] == {"Year": 2016, "Trees": 40, "Grass/Forb": None}
 
     name, path = _download(page, "Excel", tmp_path)
     assert name == stem + ".xlsx"
