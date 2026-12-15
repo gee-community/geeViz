@@ -285,3 +285,6 @@ gee-py-viz/ee/run2.js
 .superpowers/
 # local virtual environment
 .venv/
+
+# run scripts and map documents geeView writes on each run
+geeView/src/gee/gee-run/

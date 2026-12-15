@@ -43,3 +43,21 @@ def test_add_tile_layer_takes_a_viz(m):
     m.addTileLayer(URL, viz={"autoViz": True})
     layer = validate(m._build_document())["layers"][-1]
     assert layer["source"]["maxZoom"] == 13 and layer["viz"]["classLegendDict"]["Water"] == "0000ff"
+
+
+def test_vector_files_lidar_and_tile_archives_go_through_georest(tmp_path):
+    """Anything georest maps that is not Earth Engine is added by georest's
+    own Map.addLayer and kept as the document layer it builds."""
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    from georest import vector
+    path = str(tmp_path / "plots.parquet")
+    vector.write_vector(gpd.GeoDataFrame({"n": [1, 2]}, geometry=[box(0, 0, 1, 1), box(2, 2, 3, 3)], crs=4326), path)
+    m = gv.mapper()
+    m.setSkin("geoview")
+    m.addLayer(path, {"serve": True}, "Plots")
+    m.addLayer(path, {}, "Plots whole")
+    doc = validate(m._build_document())
+    assert [(l["type"], l["name"]) for l in doc["layers"][-2:]] == [("vector", "Plots"), ("geojson", "Plots whole")]
+    assert doc["cog"]["base"]

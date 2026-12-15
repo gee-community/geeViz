@@ -130,3 +130,48 @@ def test_a_point_is_found_a_few_pixels_from_the_click(live_map):
     assert r[0]["meta"] != "No features here", r[0]
     assert ["name", "here"] in r[0]["data"]["rows"], r[0]
     assert page.delta_errors == []
+
+
+# A sample colored by a property, as the agent draws stratified samples:
+# classProperty plus class_values, class_names and class_palette. The legend
+# is built from the viz alone, so it costs no Earth Engine request.
+PALAU = [134.25, 7.0, 134.75, 7.8]
+WC_CLASSES = [
+    (10, "Tree cover", "006400"),
+    (20, "Shrubland", "ffbb22"),
+    (30, "Grassland", "ffff4c"),
+    (50, "Built-up", "fa0000"),
+    (80, "Water", "0064c8"),
+    (95, "Mangroves", "00cf75"),
+]
+
+
+def build_classes(Map):
+    import geeViz.geeView as gv
+
+    ee = gv.ee
+    region = ee.Geometry.Rectangle(PALAU)
+    wc = ee.Image("ESA/WorldCover/v100/2020").select("Map").rename("strata")
+    pts = wc.stratifiedSample(numPoints=40, classBand="strata", region=region, scale=30, seed=42,
+                              classValues=[c[0] for c in WC_CLASSES], classPoints=[40] * len(WC_CLASSES),
+                              geometries=True)
+    Map.addLayer(pts, {
+        "classProperty": "strata",
+        "class_values": [c[0] for c in WC_CLASSES],
+        "class_names": [c[1] for c in WC_CLASSES],
+        "class_palette": [c[2] for c in WC_CLASSES],
+        "styleParams": {"pointSize": 4, "width": 1},
+    }, "Stratified sample")
+    Map.centerObject(region, 11)
+
+
+def test_a_class_colored_sample_has_a_class_legend(live_map):
+    page = live_map(build_classes)
+    layer = page.evaluate("__delta.store.get().layers.find(l => l.name === 'Stratified sample')")
+    assert layer["legend"]["type"] == "classes", layer["legend"]
+    assert [i["label"] for i in layer["legend"]["items"]] == [c[1] for c in WC_CLASSES]
+    assert [i["color"] for i in layer["legend"]["items"]] == ["#" + c[2] for c in WC_CLASSES]
+    # the tiles drew: every request settled and none failed
+    p = layer["progress"]
+    assert p and p["total"] > 0 and p["failed"] == 0 and p["loaded"] == p["total"], p
+    assert page.delta_errors == []

@@ -95,9 +95,10 @@ When the user says a class of data without naming a specific dataset, use these 
 | "Landsat" (composite / recent) | `getImagesLib.getLandsatWrapper(...)` for cloud-masked, indices-added collection. Raw: `LANDSAT/LC08/C02/T1_L2` + `LANDSAT/LC09/C02/T1_L2` merged. Viz with `vizParamsFalse` / `vizParamsTrue` (no `10k`). | Wrapper adds NDVI/NBR/etc and applies SR scale factors. |
 | "tree canopy cover", "TCC" | `USGS/NLCD_RELEASES/2023_REL/TCC/v2023-5`, filter `year == 2023`, select `Science_Percent_Tree_Canopy_Cover` | NLCD TCC v2023-5 is the current release. |
 | "drought" (US) | `GRIDMET/DROUGHT` for PDSI/SPI/EDDI | Not `IDAHO_EPSCOR/GRIDMET` — that's weather, not drought. |
-| DEM / elevation (US) | `USGS/3DEP/10m` (10m CONUS). Global: `NASA/NASADEM_HGT/001`. Always `.resample('bicubic')` before any terrain derivative. | See DEM section below for full rules. |
+| DEM / elevation (US) | `USGS/3DEP/10m_collection` (10m CONUS; an ImageCollection of tiles, so mosaic it as the DEM section shows). Not `USGS/3DEP/10m`: that id is deprecated. Global: `NASA/NASADEM_HGT/001`. Always `.resample('bicubic')` before any terrain derivative. | See DEM section below for full rules. |
 | Global land cover | Dynamic World: `GOOGLE/DYNAMICWORLD/V1` (near-real-time, 10m). | Sentinel-2-based, updated continuously. |
 | "wind", "forecast", "weather" (any variable, past or future) | `wx.getForecastData(start, end, model)` — `model` is `"gfs"`, `"euro"` or `"weathernext"` | Never hand-filter these collections; see the Weather section. |
+| Hour-by-hour weather in the **lower 48 US states** at 3 km: what happened at a place and time since mid-2014 (a storm, a fire day, a wind event), what is happening now, or the next 48 hours; near-surface smoke | `getHRRR(region, start, end, variables=...)` from `geeViz.hrrr` (NOAA HRRR) | Lower 48 only. See "HRRR" in the Weather section. |
 
 If the user names a specific product ("NLCD 2019", "the 2021 release", "MapBiomas Amazonia"), honor that. The defaults apply to open questions like "map land cover for Austin" — the answer is Annual NLCD, not a stale 2021 snapshot.
 
@@ -661,7 +662,18 @@ Map.centerObject(study_area, 9)
 - `'layerType': 'geeVector'` — client-side render via Google Maps Data layer. Use ONLY for SMALL FCs (≤ ~50 features) you want as crisp outlines or you want pop-up info on click. The browser downloads every feature's geometry; large FCs hang the tab.
 - `'layerType': 'geeVectorImage'` (the default if you don't set `layerType`) — server-painted tiles. Use for ANY FC with more than ~50 features, or whenever you want filled polygons / class-colored polygons.
 - **`autoViz: True` only works with `geeVectorImage`.** On `geeVector` it is silently ignored — every polygon ends up the same stroke color and the user sees an "all-black-outline" map.
-- For filled polygons (e.g. "shade the polygon", "fill it red"), set `styleParams` on the `geeVectorImage` viz: `{'styleParams': {'color': 'FF0000', 'fillColor': 'FF000060', 'width': 2}, 'layerType': 'geeVectorImage'}` — the trailing `60` on `fillColor` is the alpha (`60` ≈ 38% opacity).
+- For filled polygons (e.g. "shade the polygon", "fill it red"), set `styleParams` on the `geeVectorImage` viz: `{'styleParams': {'color': 'FF0000', 'fillColor': 'FF000060', 'width': 2}, 'layerType': 'geeVectorImage'}` — the trailing `60` on `fillColor` is the alpha (`60` ≈ 38% opacity). `styleParams` takes the arguments of `ee.FeatureCollection.style()` (`color`, `fillColor`, `width`, `pointSize`, `pointShape`, `lineType`).
+- **Features colored by a property (sample points by stratum, parcels by type, plots by class): ONE layer with `classProperty`.** It colors each feature by that property and gives the layer a class legend, built from the lists you pass (no extra Earth Engine request). Clicking a feature still shows its properties.
+  ```python
+  Map.addLayer(samples, {
+      'classProperty': 'strata',
+      'class_values': [1, 2, 3],
+      'class_names': ['Stable forest', 'Forest to agriculture', 'Forest to built'],
+      'class_palette': ['1b5e20', 'fbc02d', 'd32f2f'],
+      'styleParams': {'pointSize': 4, 'width': 1},
+  }, 'Stratified sample')
+  ```
+  The three lists line up one to one (`addLayer` raises if they don't); `class_names` defaults to the values. Features whose value is in no class are not drawn. Do NOT pre-style with `fc.map(set 'style' ...).style(styleProperty=...)` and add the result: that is a plain color image with no legend and nothing to query. Do NOT add one layer per class either: one layer with `classProperty` is one legend and one layer to toggle.
 - Always check the FC is non-empty before centering on it: `print('features:', fc.size().getInfo())`. `Map.centerObject` on an empty FC now raises with a clear message — heed it instead of retrying the same broken filter.
 
 ---
@@ -1152,6 +1164,26 @@ speed off a streak length.
 
 Pass `viz={'bands': ['u_band', 'v_band']}` for an image whose wind components
 are not its first two bands.
+
+### HRRR: 3 km hourly weather for the lower 48 (`geeViz.hrrr.getHRRR`)
+
+HRRR is NOAA's 3 km, hourly model for the **lower 48 US states only** (not Alaska, Hawaii, Puerto Rico or anywhere else). It is not in the Earth Engine catalog; `getHRRR` downloads just the fields and area asked for from NOAA, converts them, and returns an `ee.ImageCollection` like `wx.getForecastData` does (valid time in `system:time_start`, canonical units in `wx_units`, winds already rotated to true north).
+
+**Use it for weather questions about a place in the lower 48**, past or present or up to 48 hours ahead, when hour-by-hour detail matters: what the wind, gusts, rain, humidity or temperature were during a storm or fire (any hour since 2014-07-30), what they are now, or the next two days. It is far sharper than GFS or ECMWF (about 28 km) and is the only source here with **near-surface wildfire smoke**. Outside the lower 48, or past 48 hours ahead, use `wx.getForecastData`; for long look-backs (weeks to years) use `NOAA/NWS/RTMA` (2.5 km hourly analysis, in the catalog) or ERA5.
+
+```python
+from geeViz.hrrr import getHRRR
+hrrr = getHRRR(study_area, '2024-09-26T12:00', '2024-09-27T18:00',
+               variables=['wind', 'wind_gust', 'precipitation'])
+```
+
+* `region`: an `ee.Geometry` / `Feature` / `FeatureCollection` or `[west, south, east, north]`. Keep it to the area the question is about; a region outside the lower 48 raises.
+* `variables`: `temperature_2m`, `dewpoint_2m`, `relative_humidity_2m`, `wind` (gives `u` and `v`), `wind_gust`, `precipitation` (mm in the hour ending at the valid time), `total_cloud_cover`, `smoke_near_surface` (ug/m3). `search_codebase(name="getHRRR")` has the full list.
+* Times are UTC unless the string carries an offset. The window is `[start, end)` like `filterDate`. More than 72 hours raises: use `hourStep` to thin it, or RTMA for longer spans.
+* Each hour takes about 12 s of download and conversion (8 at once), whatever the area; repeat requests come from a cache. Tell the user it is fetching from NOAA if the window is long.
+* Past hours are HRRR's own analysis; future hours are a forecast from one run. The `hrrr_source` property says which, and `lead_hours` how far ahead.
+* Map it with `Map.addTimeLapse` (one variable) and `Map.addWindTimeLapse(hrrr.select(['u', 'v']), ...)`, exactly as for `wx` data.
+* The bucket comes from the deployment (`GEEVIZ_HRRR_BUCKET`). If `getHRRR` raises asking for a bucket, HRRR is not set up here: say so, and use `wx.getForecastData` or RTMA instead. Never invent a bucket name.
 
 ### DeepMind WeatherLab — `wx.weatherLabURL` (a LINK, not an embed)
 

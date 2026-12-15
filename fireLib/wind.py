@@ -228,13 +228,14 @@ def wind_barbs(image, region, *, grid_m=12000, seconds=900,
 
     Returns:
         ``ee.FeatureCollection`` of ``LineString`` features carrying
-        ``speed``, ``direction_from``, ``direction_to``. Style it with
-        ``.style(color=..., width=1)`` or drive a palette off ``speed``.
+        ``speed``, ``direction_from``, ``direction_to``. Add it with
+        ``styleParams`` (as below; the legend then shows the symbol), or
+        color it by a binned speed with ``classProperty``.
 
     Example:
         >>> gfs = ee.ImageCollection("NOAA/GFS0P25").filterDate(a, b).first()
         >>> barbs = fl.wind_barbs(gfs, aoi, grid_m=12000)
-        >>> Map.addLayer(barbs.style(color="white", width=1), {}, "Wind")
+        >>> Map.addLayer(barbs, {"styleParams": {"color": "white", "width": 1}}, "Wind")
     """
     import ee
 

@@ -885,8 +885,8 @@ def test_the_tile_service_resamples_server_side():
     of 6 against 2. Drop it and the particles advect across a visibly
     blocky field, with nothing downstream left to hide it.
 
-    Bicubic rather than bilinear because it costs nothing here — it is
-    computed once per tile, server-side, and cached in the PNG.
+    Bilinear by default (``resample`` chooses; tests/test_wind_resample.py):
+    bicubic overshoots past the range of its inputs.
     """
     import ee
     import geeViz.weather as wx
@@ -915,9 +915,10 @@ def test_the_tile_service_resamples_server_side():
     body = _fn_source("_uv_image")
     code = "\n".join(ln for ln in body.splitlines()
                      if not ln.strip().startswith("#"))
-    assert 'viz.get("resample", "bicubic")' in code, (
-        "_uv_image no longer defaults to bicubic; the client does not "
+    assert "rs = _wind_resample(viz)" in code, (
+        "_uv_image no longer reads the wind resample; the client does not "
         "interpolate, so nothing else will smooth the field")
+    assert wx.WIND_RESAMPLE == "bilinear", "wind is drawn bilinear by default"
     assert "img = img.resample(rs)" in code, (
         "the resample mode is read but never applied")
 
@@ -1190,7 +1191,11 @@ def test_the_field_grid_and_tile_cap_are_not_viz_knobs():
     assert "particleMaxTileZoom" not in src
     assert "var FIELD_SPACING = 8;" in src
     assert "var MAX_TILE_ZOOM = 10;" in src
-    assert "Math.min(MAX_TILE_ZOOM" in src, "the tile cap is not applied"
+    # the cap is applied through tileZoomFor: MAX_TILE_ZOOM unless the layer
+    # itself says how fine its data is (a COG wind layer, from its cell size)
+    assert "st.tileZoom = tileZoomFor(st.cfg," in src, "the tile cap is not applied"
+    zoom_for = _strip_js_comments(_js_fn_body("tileZoomFor"))
+    assert ": MAX_TILE_ZOOM;" in zoom_for and "Math.min(ceiling, mapZoom)" in zoom_for
     build = _strip_js_comments(_js_fn_body("buildField"))
     assert "var sp = FIELD_SPACING;" in build
 
@@ -1245,13 +1250,17 @@ def test_retirement_starts_from_the_trail_it_actually_has():
     full trailLength would leave it frozen-but-alive for frames with
     nothing to draw."""
     body = _strip_js_comments(_js_fn_body("frame"))
-    assert body.count("p.retire = p.xs.length;") == 2, (
-        "both retirement entries -- old age and no-data -- must size the "
-        f"fade to the current trail; found {body.count('p.retire = p.xs.length;')}")
-    # BOTH exits, counted. Asserting mere presence passed with the
-    # guard stripped from one of them, because the other still had it.
-    assert body.count("&& !p.retiring") == 2, (
-        f"{body.count('&& !p.retiring')} of the 2 retirement entries "
+    # every retirement entry (old age; the end of a coast past the data's
+    # edge; a particle born where there is no wind) does both, counted: a
+    # bare presence check passed with one entry stripped, because another
+    # still had it
+    entries = body.count("p.retiring = true;")
+    assert entries >= 2
+    assert body.count("p.retire = p.xs.length;") == entries, (
+        "every retirement entry must size the fade to the current trail; "
+        f"{body.count('p.retire = p.xs.length;')} of {entries} do")
+    assert body.count("&& !p.retiring") == entries, (
+        f"{body.count('&& !p.retiring')} of the {entries} retirement entries "
         f"guard against re-arming; an unguarded one resets p.retire "
         f"every frame and the particle never dies")
 

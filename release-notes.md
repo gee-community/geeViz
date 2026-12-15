@@ -1,5 +1,58 @@
 # geeViz Release Notes
 
+## Unreleased
+
+### Added
+
+- `Map.addLayer` colors a vector by one of its properties, with a class
+  legend: `classProperty` plus `class_values`, `class_names` and
+  `class_palette` lists (for example sample points by stratum). The legend
+  comes from the lists, with no extra Earth Engine request, and clicking a
+  feature still shows its properties. Lists that do not line up raise
+  `ValueError` in `addLayer`. Needs the matching georest viewer.
+- `geeViz.windninja.getWindNinja(region, start, end)`: HRRR's wind
+  downscaled over the terrain by the Forest Service's WindNinja, at 100 m
+  by default, as an `ee.ImageCollection` of `u` and `v` that maps with
+  `Map.addWindTimeLapse`. Elevation comes from Earth Engine
+  (`USGS/3DEP/10m_collection`); WindNinja runs on your computer (install it
+  separately; `WINDNINJA_CLI` names it), started from HRRR's wind field, one
+  process per hour; results are cached in the HRRR bucket. Limited to areas
+  it can run in reasonable time (`max_cells`). `getHRRR` images now carry
+  `hrrr_file`, the file each reads.
+- COG layers: `Map.addLayer`, `addTimeLapse`, `addWindLayer` and
+  `addWindTimeLapse` take Cloud Optimized GeoTIFFs (a local `.tif`, a `.tif`
+  URL, `s3://`, `gs://` or `/vsi`) in the geoView skin, beside Earth Engine
+  layers. georest's view server draws them, and Query and Chart area read the
+  files' values (needs `georest[cog]` 0.7). A local `.tif` is recognized before
+  the Earth Engine asset id pattern; a string that is not a file and looks like
+  an asset id is still an asset.
+- `styleParams` and `classProperty` layers draw the same in `previewMap`,
+  `testLayers` and `exportLayerJson` as on the map; these used to ignore
+  `styleParams` and draw a black outline.
+
+### Fixed
+
+- `addWindLayer` and `addWindTimeLapse` with a unit alias (`units="mph"`,
+  `"knots"`, `"kph"`) raised `KeyError` building the legend label.
+- `geeViz.hrrr.getHRRR` placed every hour about 0.19 degrees (21 km at
+  40 N) too far north in Earth Engine. HRRR's grid is defined on a sphere;
+  NOAA treats its latitudes as WGS84 latitudes, Earth Engine converted them
+  through the Earth's center. Each hour is now resampled (bilinear) onto the
+  same 3 km Lambert grid defined on WGS84 before it is written, and the cache
+  moved to `v2`, so the shifted files are never reused. Values read at a
+  place change accordingly: rerun anything computed from earlier HRRR hours.
+
+### Changed
+
+- The HRRR example notebook explains where each step runs and what is kept,
+  defaults to a private example bucket (change it to your own), installs
+  `geeViz[hrrr]` when `rasterio` is missing, and adds a Hurricane Helene
+  example over the Southeast with storm totals and rain and wind time lapses.
+- The agent knows to use HRRR for hour-by-hour weather in the lower 48 states.
+- The wind layers' viz builders (units, palette, tile encoding, particle
+  legend) now live in georest (`georest.view._wind`), shared with georest's
+  COG wind layers; `geeViz.weather` keeps the same names.
+
 ## 2026.11.4 (November 28, 2026)
 
 ### Changed

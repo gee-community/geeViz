@@ -1490,6 +1490,10 @@ class mapper:
 
                     "includeClassValues" (bool, default True): Whether to include the numeric value of each class in the legend when `"autoViz":True`.
 
+                    "styleParams" (dict): For a vector drawn by Earth Engine (``geeVectorImage``, the default for a ``FeatureCollection``), the arguments of ``ee.FeatureCollection.style()``: ``color``, ``fillColor`` (hex; two trailing digits are the alpha, as in ``"FF000060"``), ``width``, ``pointSize``, ``pointShape`` and ``lineType``. The legend shows the symbol as drawn. Pass these here rather than calling ``.style()`` yourself: a pre-styled layer is a plain color image, with no legend.,
+
+                    "classProperty" (str): For a vector, color each feature by this property and show a class legend. Give ``class_values`` (a list of the property's values), ``class_palette`` (a list of hex colors, one per value) and optionally ``class_names`` (a list of legend labels; default the values). ``styleParams`` sets the rest (``pointSize``, ``width``; the alpha of its ``fillColor`` is each class's fill alpha). Features whose value is in no class are not drawn. The legend is built from these lists with no extra request to Earth Engine, and clicking a feature still shows its properties. For example ``{"classProperty": "strata", "class_values": [1, 2], "class_names": ["Stable forest", "Forest loss"], "class_palette": ["1b5e20", "d32f2f"], "styleParams": {"pointSize": 4}}``.,
+
                     "canQuery" (bool, default True): Whether a layer can be queried when visible.,
 
                     "addToLegend" (bool, default True): Whether geeViz should try to create a legend for this layer. Sometimes setting it to `False` is useful for continuous multi-band inputs.,
@@ -1620,9 +1624,23 @@ class mapper:
 
 
         """
-        # A string or a search result: work out what it is (as georest.view does)
+        # Class lists that do not line up are refused here, not in the browser
+        self._vector_classes(viz)
+        # A string or a search result: work out what it is (as georest.view does).
+        # A COG (an existing .tif, a .tif URL, s3://, gs://, /vsi) is checked
+        # before the asset id pattern; a string that is not a file and looks
+        # like an asset id stays an Earth Engine asset.
         from georest.view._inputs import classify as _classify
-        kind, value = _classify(image)
+        if isinstance(viz, dict) and viz.get("layerType") == "cog":
+            kind, value = "cog", image
+        else:
+            kind, value = _classify(image, missing_tif_as_asset=True)
+        if kind == "cog":
+            return self._add_cog(value, viz, name, visible, opacity)
+        if kind in ("stac", "vector", "lidar", "tilearchive", "wms", "wmts", "ogctiles"):
+            # not Earth Engine: a STAC result, a vector file or service, lidar, a
+            # tile archive or a map service, mapped by georest
+            return self._add_georest(image, viz, name, visible, opacity)
         if kind == "esri":
             viz = dict(viz)
             if opacity is not None:
@@ -1754,6 +1772,46 @@ class mapper:
 
         idDict["workloadTag"] = self._capture_workload_tag()
         self.idDictList.append(idDict)
+
+    def _add_cog(self, obj, viz, name, visible, opacity, timelapse=False, wind=False):
+        """A COG layer (or time lapse, or wind) for the geoView skin: checked,
+        registered with georest's view server in this process, and kept as
+        the map document layer georest builds (georest.view._map.cog_layer).
+        Never an Earth Engine image."""
+        if self.skin == "original":
+            raise ValueError('COG layers need the geoView skin: Map.setSkin("geoview").')
+        from georest.view._document import new_document
+        from georest.view._map import cog_layer
+        viz = dict(viz or {})
+        if viz.get("layerType") == "cog":
+            viz.pop("layerType")
+        if name is None:
+            name = "Wind" if wind else f"Layer {self.layerNumber}"
+            self.layerNumber += 1
+        layer = cog_layer(new_document(), obj, viz, name=name, visible=visible, opacity=opacity,
+                          timelapse=timelapse, wind=wind)
+        print("Adding layer: " + name)
+        self.idDictList.append({"_is_cog": True, "_cog_layer": layer, "name": name,
+                                "visible": str(bool(visible)).lower()})
+
+    def _add_georest(self, obj, viz, name, visible, opacity):
+        """Anything georest maps that is not Earth Engine (STAC results,
+        vector files and services in any format and store, lidar, PMTiles
+        and MBTiles, WMS, WMTS and OGC API Tiles), added by georest's own
+        Map.addLayer and kept as the map document layers it builds (served
+        by georest's view server in this process)."""
+        if self.skin == "original":
+            raise ValueError('This layer is mapped by georest and needs the geoView skin: Map.setSkin("geoview").')
+        from georest.view._map import mapper as _georest_mapper
+        gm = _georest_mapper()
+        if name is None:
+            name = f"Layer {self.layerNumber}"
+            self.layerNumber += 1
+        gm.addLayer(obj, dict(viz or {}), name, visible, opacity=opacity)
+        for layer in gm._doc["layers"]:
+            print("Adding layer: " + layer["name"])
+            self.idDictList.append({"_is_cog": True, "_cog_layer": layer, "name": layer["name"],
+                                    "visible": str(bool(layer.get("visible", True))).lower()})
 
     @staticmethod
     def _ee_from_asset(asset_id, collection_only=False):
@@ -2532,9 +2590,19 @@ class mapper:
 
 
         """
+        from georest.view._inputs import is_stac as _is_stac
+        from georest.view._map import cog_items as _cog_items
+        if _is_stac(image) or (isinstance(image, list) and image and all(_is_stac(x) for x in image)):
+            # scenes found with georest.cloud.stac: one frame per date
+            from georest.view._map import stac_series
+            viz = dict(viz)
+            return self._add_cog(stac_series(image, viz), viz, name, visible, None, timelapse=True)
+        if _cog_items(image) is not None:
+            # COGs, one per frame: drawn by georest's view server
+            return self._add_cog(image, viz, name, visible, None, timelapse=True)
         if isinstance(image, str):
             from georest.view._inputs import classify as _classify
-            kind, value = _classify(image)
+            kind, value = _classify(image, missing_tif_as_asset=True)
             if kind == "asset":
                 image = self._ee_from_asset(value, collection_only=True)
             elif kind == "esri":
@@ -2694,7 +2762,7 @@ class mapper:
         Center the map on an object on loading
 
         Args:
-            feature (Feature, FeatureCollection, or Geometry): The object to center the map on
+            feature (Feature, FeatureCollection, Geometry, Image, or anything with bounds): The object to center the map on: an Earth Engine object, or a COG (a path, URL or georest source, or a list of them), GeoJSON, or a [west, south, east, north] box
             zoom (int, optional): If provided, will force the map to zoom to this level after centering it on the object. If not provided, the highest zoom level that allows the feature to be viewed fully will be used.
 
         >>> from geeViz.geeView import *
@@ -2704,10 +2772,17 @@ class mapper:
         >>> Map.view()
 
         """
-        try:
-            bounds_info = feature.geometry().bounds(100, "EPSG:4326").getInfo()
-        except Exception:
-            bounds_info = feature.bounds(100, "EPSG:4326").getInfo()
+        if not hasattr(feature, "getInfo"):
+            # Not an Earth Engine object: anything else with bounds (a COG path,
+            # URL or source, a list of them, GeoJSON, a [w, s, e, n] box)
+            from georest.view._map import bounds_of
+            w, s, e, n = bounds_of(feature)
+            bounds_info = {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
+        else:
+            try:
+                bounds_info = feature.geometry().bounds(100, "EPSG:4326").getInfo()
+            except Exception:
+                bounds_info = feature.bounds(100, "EPSG:4326").getInfo()
         # Empty FeatureCollections / non-existent assets / failed filters
         # frequently surface here as ``None`` — emitting
         # ``synchronousCenterObject(null)`` makes the viewer center on (0,0)
@@ -2763,11 +2838,17 @@ class mapper:
             "workloadTag": self._default_workload_tag(),
         }
         _ee_types = {"geeImageCollection": "ee.imageCollection", "geeVectorImage": "ee.vectorImage", "geeVector": "ee.vector"}
+        has_cog = False
         for d in self.idDictList:
             name = d.get("name")
             visible = str(d.get("visible", "true")).lower() == "true"
             wt = "" if _EE_API_UPSTREAM else d.get("workloadTag", "")
-            if d.get("_is_esri"):
+            if d.get("_is_cog"):
+                lay = d["_cog_layer"]
+                _add(doc, lay["type"], lay["source"], viz=lay["viz"], name=name, visible=visible,
+                     opacity=lay.get("opacity"))
+                has_cog = True
+            elif d.get("_is_esri"):
                 viz = json.loads(d["viz"])
                 options = viz.pop("esri", {})
                 kind = viz.pop("esriKind", None)
@@ -2814,6 +2895,14 @@ class mapper:
                 if wt and t.startswith("ee."):
                     viz["workloadTag"] = wt
                 _add(doc, t, source, viz=viz, name=name, visible=visible)
+        if has_cog:
+            # COG tiles and values come from georest's view server in this
+            # process (its /cog routes answer any origin); in Colab, through
+            # Colab's port proxy
+            from georest.view._map import _colab_base
+            from georest.view._server import server as _geoview_server
+            srv = _geoview_server()
+            doc["cog"] = {"base": _colab_base(srv.port) or srv.base}
         doc["commands"] = [_command_to_data(c) for c in self.mapCommandList]
         doc["commands"].append(["setGlobal", "queryWindowMode", self.queryWindowMode])
         if self.turnOffLayersWhenTimeLapseIsOn is not None:
@@ -2910,6 +2999,8 @@ class mapper:
         # recorded Esri layers in Python now.
         _id_dicts = self.idDictList if geoview else self._esri_expanded()
         for idDict in _id_dicts:
+            if idDict.get("_is_cog"):
+                continue  # drawn from the map document (georest's view server)
             # Per-layer workload tag replay. If addLayer was called under
             # eeCreds.setWorkloadTag(<X>), emit an SDK setter here so the
             # subsequent addSerializedLayer's synchronous getMapId call
@@ -3655,6 +3746,11 @@ class mapper:
         >>> ic = wx.getForecastData("2026-09-11", "2026-09-12", "gfs")
         >>> Map.addWindLayer(ee.Image(ic.first()), {"units": "mi/hr"})
         """
+        # A COG with u and v bands: drawn by georest's view server
+        if isinstance(image, str) or type(image).__name__ == "COGSource":
+            from georest.view._inputs import classify as _classify
+            if _classify(image, missing_tif_as_asset=True)[0] == "cog":
+                return self._add_cog(image, viz, name, visible, None, wind=True)
         # Imported lazily: geeViz.weather pulls in geeViz.fireLib, and
         # geeView is imported by everything. Nothing pays for it unless
         # this method is actually called.
@@ -3704,6 +3800,10 @@ class mapper:
         >>> Map.addWindTimeLapse(ic, {"units": "kt"}, "GFS wind")
         >>> Map.view()
         """
+        # COGs with u and v bands, one per frame: drawn by georest's view server
+        from georest.view._map import cog_items as _cog_items
+        if _cog_items(collection) is not None:
+            return self._add_cog(collection, viz, name, visible, None, timelapse=True, wind=True)
         # Lazy for the same reason as addWindLayer above: geeViz.weather
         # pulls in geeViz.fireLib, and geeView is imported by everything.
         from geeViz.weather import addWindTimeLapse as _addWindTimeLapse
@@ -3760,6 +3860,15 @@ class mapper:
 
     ######################################################################
     @staticmethod
+    def _vector_classes(viz):
+        """The classes of a vector colored by ``viz["classProperty"]``, or
+        None; ValueError when the class lists do not line up. See
+        ``geeViz._vector_style.vector_classes``."""
+        from geeViz._vector_style import vector_classes
+        return vector_classes(viz)
+
+    ######################################################################
+    @staticmethod
     def _style_vector(ee_obj, viz):
         """Apply .style() to vector layers to match the geeView JS viewer rendering.
 
@@ -3785,6 +3894,13 @@ class mapper:
 
         if not is_vector:
             return ee_obj, False
+
+        # styleParams, and classes colored by a property, as the viewer draws
+        # them (georest engine/viz.js and engine/layers.js)
+        from geeViz._vector_style import style_viewer_vector
+        styled = style_viewer_vector(ee_obj, viz)
+        if styled is not None:
+            return styled, "styled"
 
         # Build styleParams matching JS viewer defaults
         has_style_keys = any(k in viz for k in ("color", "strokeColor", "fillColor", "pointSize", "pointRadius", "width"))
@@ -3923,6 +4039,13 @@ class mapper:
                     "opacity": float(idDict.get("_tile_opacity", 1.0)),
                     "max_zoom": int(idDict.get("_tile_max_zoom", 20)),
                 }
+                continue
+
+            # COG layers: drawn by georest's view server, by id
+            if idDict.get("_is_cog"):
+                lay = idDict["_cog_layer"]
+                layers[_unique_name(name)] = {"cog": {"type": lay["type"], "source": lay["source"]},
+                                              "visible": idDict.get("visible", "true") == "true"}
                 continue
 
             # ArcGIS services drawn in the browser: the service and its options.
@@ -4230,6 +4353,16 @@ class mapper:
             # service metadata endpoint) catches the common failure
             # modes: URL typo, service moved / retired, 401/403 for
             # tokenless secured services, DNS resolution failing.
+            if idDict.get("_is_cog") and not str(idDict["_cog_layer"].get("type", "")).startswith("cog"):
+                return {"name": name, "status": "ok", "error": None}  # read by georest when drawn
+            if idDict.get("_is_cog"):
+                # checked when it was added; still registered?
+                from georest.view._cogroutes import REGISTRY as _cog_registry
+                src = idDict["_cog_layer"]["source"]
+                ids = [f["id"] for f in src.get("frames", [])] or [src.get("id")]
+                if all(i in _cog_registry for i in ids):
+                    return {"name": name, "status": "ok", "error": None}
+                return {"name": name, "status": "error", "error": "COG no longer registered: add the layer again"}
             if idDict.get("_is_tile_url"):
                 # Plug in z=1, x=0, y=0 — the "world tile" — for a
                 # dirt-cheap probe. Uses `requests` if present, urllib
